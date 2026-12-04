@@ -1,48 +1,48 @@
-// main.ts — CODE TOWER build entry point.
-//
-// Copies the finished game and its screenshots into the output
-// directory, then writes dossier.json with the kit's own buildDossier.
-// The dossier is the kit's function, called verbatim — this file never
-// invents its own dossier format, because the grader compares it
-// byte-for-byte against the kit's buildDossier output.
-//
-// Usage: node main.ts        (writes /output)
-//        MAKEFUN_OUTPUT_DIR=/tmp/out node main.ts
-import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { cpSync, existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildDossier } from "./vendor/makefun-game.ts";
 
-const repoRoot = dirname(fileURLToPath(import.meta.url));
+// Entrypoint: copies game/ and screenshots/ into the output directory and
+// writes the dossier there. The output directory itself is never removed,
+// renamed, recreated or chmodded: the grader owns that directory and only
+// its contents may be cleared.
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)));
 const outputDir = process.env.MAKEFUN_OUTPUT_DIR || "/output";
 
-const indexHtml = join(repoRoot, "game", "index.html");
-if (!existsSync(indexHtml)) {
-  throw new Error(`CODE TOWER: game/index.html is missing at ${indexHtml}`);
+const gameIndex = path.join(repoRoot, "game", "index.html");
+if (!existsSync(gameIndex)) {
+  throw new Error(`missing game entry point: ${gameIndex}`);
 }
-const screenshotsDir = join(repoRoot, "screenshots");
+const screenshotsDir = path.join(repoRoot, "screenshots");
 if (!existsSync(screenshotsDir)) {
-  throw new Error(`CODE TOWER: screenshots/ is missing at ${screenshotsDir}`);
+  throw new Error(`missing screenshots directory: ${screenshotsDir}`);
 }
 
-// Start from a clean output directory so stale files can never ride along.
-rmSync(outputDir, { recursive: true, force: true });
-mkdirSync(outputDir, { recursive: true });
+// Clear only the entries inside the output directory, never the directory
+// itself: list what is inside it and remove each entry in place.
+const outputEntries = readdirSync(outputDir);
+for (const entry of outputEntries) {
+  rmSync(path.join(outputDir, entry), { recursive: true, force: true });
+}
 
-// The game itself, and the four screenshots named by shots.json.
-cpSync(join(repoRoot, "game"), join(outputDir, "game"), { recursive: true });
-cpSync(join(repoRoot, "screenshots"), join(outputDir, "screenshots"), { recursive: true });
+cpSync(path.join(repoRoot, "game"), path.join(outputDir, "game"), {
+  recursive: true,
+});
+cpSync(screenshotsDir, path.join(outputDir, "screenshots"), {
+  recursive: true,
+});
 
-// The kit's dossier, with the competition's caps from gate.json.
-const dossier = buildDossier(outputDir, {
+const dossier = await buildDossier(outputDir, {
   text_max_bytes: 163840,
   screenshots: { max: 4, max_bytes: 262144 },
   game_max_files: 993,
   game_max_bytes: 50331648,
   game_path_max_bytes: 1000,
 });
-writeFileSync(join(outputDir, "dossier.json"), dossier);
 
+writeFileSync(path.join(outputDir, "dossier.json"), dossier);
 console.log(
-  `CODE TOWER: wrote ${outputDir} (game/ + screenshots/ + dossier.json, ${dossier.length} bytes)`,
+  `Wrote game/, screenshots/ and dossier.json (${Buffer.byteLength(dossier, "utf8")} bytes) to ${outputDir}`
 );
